@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor de Desperdício de Alimentos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #F7FEE7; }
+        .card-item { transition: transform 0.3s, box-shadow 0.3s; }
+        .card-item:hover { transform: translateY(-3px); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); }
+        .alert-pulse { animation: pulse-alert 1.5s infinite; }
+        @keyframes pulse-alert {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        /* Cor de status personalizada */
+        .status-green { border-left-color: #10B981; }
+        .status-yellow { border-left-color: #F59E0B; }
+        .status-red { border-left-color: #EF4444; }
+    </style>
+</head>
+<body class="p-4 sm:p-8 min-h-screen">
+    <div id="app" class="w-full max-w-5xl mx-auto bg-white rounded-xl shadow-2xl p-6 md:p-10">
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-lime-700 mb-2 text-center">🍎 Guardião da Geladeira</h1>
+        <p class="text-center text-gray-600 mb-8">Monitore alimentos e evite desperdício. Economize e ajude o planeta!</p>
+
+        <!-- Formulário de Adição de Item -->
+        <div class="p-5 mb-8 bg-lime-100 rounded-lg shadow-inner">
+            <h2 class="text-xl font-bold text-lime-800 mb-4">➕ Adicionar Novo Item</h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <input type="text" id="foodName" placeholder="Nome do Alimento (Ex: Leite)" class="p-3 border border-lime-300 rounded-lg md:col-span-2">
+                <input type="date" id="expiryDate" class="p-3 border border-lime-300 rounded-lg text-gray-700">
+                <button id="addItemBtn" class="bg-lime-500 text-white font-bold py-3 px-4 rounded-lg hover:bg-lime-600 transition">Adicionar</button>
+            </div>
+        </div>
+
+        <!-- Lista de Alimentos -->
+        <div id="food-list" class="space-y-4">
+            <!-- Itens de Alimentos aqui -->
+            <p id="empty-message" class="text-center text-gray-500 italic text-lg hidden py-10">Sua lista está vazia. Adicione um alimento para começar!</p>
+        </div>
+
+        <!-- Modal de Sugestão de Receita -->
+        <div id="recipe-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-2xl relative border-t-8 border-yellow-500">
+                <button class="absolute top-3 right-3 text-gray-400 hover:text-gray-700 text-3xl font-bold" onclick="document.getElementById('recipe-modal').classList.add('hidden')">&times;</button>
+                <h2 class="text-2xl font-bold text-yellow-700 mb-3">🚨 Alerta! Use Já!</h2>
+                <p class="text-gray-700 mb-4">O <span id="modal-food-name" class="font-bold"></span> está para vencer. Que tal essa ideia?</p>
+                <h3 class="text-xl font-semibold text-gray-800 mb-2" id="modal-recipe-title"></h3>
+                <p class="text-sm text-gray-500 mb-4" id="modal-recipe-tip"></p>
+                <a id="modal-recipe-link" href="#" target="_blank" class="block text-center bg-yellow-500 text-yellow-900 font-bold py-3 px-6 w-full rounded-lg hover:bg-yellow-600 transition shadow-md">Ver Receita (Simulada)</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const foodNameInput = document.getElementById('foodName');
+        const expiryDateInput = document.getElementById('expiryDate');
+        const addItemBtn = document.getElementById('addItemBtn');
+        const foodListEl = document.getElementById('food-list');
+        const emptyMessageEl = document.getElementById('empty-message');
+        const recipeModal = document.getElementById('recipe-modal');
+        const modalFoodNameEl = document.getElementById('modal-food-name');
+        const modalRecipeTitleEl = document.getElementById('modal-recipe-title');
+        const modalRecipeTipEl = document.getElementById('modal-recipe-tip');
+        const modalRecipeLinkEl = document.getElementById('modal-recipe-link');
+        
+        let foodItems = [];
+
+        const recipes = [
+            { food: "Leite", title: "Pudim Rápido de Pão", tip: "Ótimo para usar o leite que está no fim e pães velhos.", link: "#" },
+            { food: "Tomate", title: "Molho de Tomate Congelável", tip: "Transforme os tomates maduros em um molho delicioso e congele para uso futuro.", link: "#" },
+            { food: "Carne", title: "Carne Moída Desfiada", tip: "Cozinhe a carne e desfie. Guarde em porções no freezer para lanches ou tortas.", link: "#" },
+            { food: "Pão", title: "Torradas Temperadas", tip: "Corte em cubos, tempere e asse para usar em sopas ou saladas.", link: "#" },
+            { food: "Frutas", title: "Smoothie de Sobras de Frutas", tip: "Bata frutas maduras com um pouco de água ou leite e congele para smoothies.", link: "#" }
+        ];
+
+        // Função para calcular os dias restantes
+        function getDaysLeft(expiry) {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const expiryDate = new Date(expiry);
+            expiryDate.setHours(0, 0, 0, 0);
+            const diffTime = expiryDate.getTime() - today.getTime();
+            return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        }
+
+        // Função para carregar e salvar estado (usando localStorage)
+        function loadItems() {
+            foodItems = JSON.parse(localStorage.getItem('foodWasteMonitorItems') || '[]');
+            renderList();
+        }
+
+        function saveItems() {
+            localStorage.setItem('foodWasteMonitorItems', JSON.stringify(foodItems));
+            renderList();
+        }
+
+        // Função para adicionar item
+        addItemBtn.addEventListener('click', () => {
+            const name = foodNameInput.value.trim();
+            const date = expiryDateInput.value;
+
+            if (name && date) {
+                const newItem = {
+                    id: Date.now(),
+                    name: name,
+                    expiry: date
+                };
+                foodItems.push(newItem);
+                saveItems();
+                foodNameInput.value = '';
+                expiryDateInput.value = '';
+            } else {
+                console.error("Nome do alimento e data de validade são obrigatórios.");
+            }
+        });
+
+        // Função para remover item
+        function removeItem(id) {
+            foodItems = foodItems.filter(item => item.id !== id);
+            saveItems();
+        }
+
+        // Função para abrir modal de receita
+        function openRecipeModal(item) {
+            const foodNameLower = item.name.toLowerCase();
+            const matchingRecipe = recipes.find(r => foodNameLower.includes(r.food.toLowerCase())) || recipes.find(r => foodNameLower.includes('frutas'));
+
+            modalFoodNameEl.textContent = item.name;
+            if (matchingRecipe) {
+                modalRecipeTitleEl.textContent = matchingRecipe.title;
+                modalRecipeTipEl.textContent = matchingRecipe.tip;
+            } else {
+                modalRecipeTitleEl.textContent = "Procurar Receita com " + item.name;
+                modalRecipeTipEl.textContent = "Busque por receitas criativas para aproveitar ao máximo este ingrediente!";
+            }
+            recipeModal.classList.remove('hidden');
+        }
+
+        // Função principal de renderização da lista
+        function renderList() {
+            foodItems.sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+            foodListEl.innerHTML = '';
+
+            if (foodItems.length === 0) {
+                emptyMessageEl.classList.remove('hidden');
+                return;
+            } else {
+                emptyMessageEl.classList.add('hidden');
+            }
+
+            foodItems.forEach(item => {
+                const daysLeft = getDaysLeft(item.expiry);
+                let statusClass = 'status-green border-lime-500';
+                let statusText = 'Em estoque';
+                let buttonText = 'Tudo Certo 👍';
+                let alertAnimation = '';
+
+                if (daysLeft <= 3 && daysLeft >= 0) {
+                    statusClass = 'status-yellow border-yellow-500 bg-yellow-50';
+                    statusText = `Vence em ${daysLeft} dia(s)!`;
+                    buttonText = 'Ver Sugestão 💡';
+                    alertAnimation = 'alert-pulse';
+                } else if (daysLeft < 0) {
+                    statusClass = 'status-red border-red-500 bg-red-50';
+                    statusText = `Vencido há ${Math.abs(daysLeft)} dia(s) 💀`;
+                    buttonText = 'Remover (Desperdício)';
+                    alertAnimation = ''; // Sem pulso para vencido
+                } else if (daysLeft <= 7) {
+                    statusClass = 'status-yellow border-yellow-500 bg-yellow-50';
+                    statusText = `Vence em ${daysLeft} dia(s)`;
+                    buttonText = 'Ver Sugestão 💡';
+                }
+
+                const listItem = document.createElement('div');
+                listItem.className = `card-item bg-white p-5 rounded-xl shadow-lg border-l-4 ${statusClass} flex flex-col sm:flex-row items-start sm:items-center justify-between ${alertAnimation}`;
+                
+                listItem.innerHTML = `
+                    <div class="mb-3 sm:mb-0">
+                        <h4 class="text-xl font-bold text-gray-800">${item.name}</h4>
+                        <p class="text-sm text-gray-500">Validade: ${new Date(item.expiry).toLocaleDateString('pt-BR')}</p>
+                        <p class="font-semibold mt-1 ${daysLeft >= 0 ? 'text-lime-600' : 'text-red-600'}">${statusText}</p>
+                    </div>
+                    <div class="flex flex-row space-x-2 w-full sm:w-auto">
+                        <button data-id="${item.id}" data-action="recipe" class="bg-yellow-500 text-yellow-900 font-bold py-2 px-4 rounded-lg hover:bg-yellow-600 transition text-sm sm:text-base ${daysLeft >= 0 ? '' : 'hidden'}">${buttonText}</button>
+                        <button data-id="${item.id}" data-action="remove" class="bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-400 transition text-sm sm:text-base ${daysLeft < 0 ? 'bg-red-500 text-white hover:bg-red-600' : ''}">X</button>
+                    </div>
+                `;
+
+                foodListEl.appendChild(listItem);
+
+                // Adiciona listeners para os botões dentro do loop de renderização
+                listItem.querySelector('[data-action="remove"]').addEventListener('click', () => removeItem(item.id));
+                
+                const recipeBtn = listItem.querySelector('[data-action="recipe"]');
+                if (recipeBtn && daysLeft >= 0) {
+                    recipeBtn.addEventListener('click', () => openRecipeModal(item));
+                }
+            });
+        }
+
+        // Inicialização
+        document.addEventListener('DOMContentLoaded', loadItems);
+    </script>
+</body>
+</html>
